@@ -6,7 +6,7 @@ window, on every desktop Space, including full-screen apps. No Dock icon.
 
 ## Build and run
 
-Needs macOS 15 or later.
+Needs macOS 26 or later.
 
 ```bash
 ./build.sh && open build/DownloadShelf.app
@@ -16,10 +16,9 @@ The build runs a quick self-test of the file listing first. If macOS asks, allow
 
 ## Use
 
-- **Drag** any row out of the panel to drop that file somewhere.
-- **Move it**: drag the title bar, or drag the round button when it's hidden. It starts in the bottom-right corner on each launch.
+- **Drag** any row out of the panel to drop that file somewhere. ⌘-click or ⇧-click to select several rows, then drag any selected row to drop them all.
+- **Search** filters the list by file name.
+- **Move it**: drag the title bar, or drag the round button when it's hidden. It reopens where you left it, hidden or not; the first launch puts it in the bottom-right corner.
 - **⊖** hides the panel into a small round button; click the button to bring the list back. It shrinks and grows toward the screen corner it's nearest, so it stays where you put it.
-- **⊗** quits.
+- **⋯** › **Start at Login** opens it automatically when you log in. **⋯** › **Quit** quits.
 - The list updates by itself when files are added, removed or renamed.
-
-To start it at login: System Settings › General › Login Items › **+** › pick `build/DownloadShelf.app`.

@@ -1,7 +1,9 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 let screenMargin: CGFloat = 12
+let frameName = "DownloadShelf"  // UserDefaults key AppKit saves the panel's position under
 let expandedSize = NSSize(width: 300, height: 420)
 let collapsedSize = NSSize(width: 48, height: 48)
 
@@ -18,15 +20,34 @@ func listFiles(in dir: URL) throws -> [URL] {
 
 @MainActor final class Shelf: ObservableObject {
     @Published var files: [URL] = []
-    @Published var error: String?
-    @Published var collapsed = false
+    @Published var error: String?  // replaces the list
+    @Published var notice: String?  // shown above the list
+    @Published var collapsed = UserDefaults.standard.bool(forKey: "collapsed") {
+        didSet { UserDefaults.standard.set(collapsed, forKey: "collapsed") }
+    }
     let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
     private var watcher: DispatchSourceFileSystemObject?
+
+    /// Read from the system each time, so it stays right if the user changes it in System Settings.
+    var startsAtLogin: Bool {
+        // Awaiting approval counts as on, so the next click unregisters instead of registering again.
+        get { [.enabled, .requiresApproval].contains(SMAppService.mainApp.status) }
+        set {
+            objectWillChange.send()
+            do {
+                if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                notice = SMAppService.mainApp.status == .requiresApproval
+                    ? "Approve DownloadShelf in System Settings › General › Login Items." : nil
+            } catch {
+                notice = "Couldn't change Start at Login: \(error.localizedDescription)"
+            }
+        }
+    }
 
     func start() {
         reload()
         let fd = open(dir.path, O_EVTONLY)
-        guard fd >= 0 else { error = error ?? "Can't watch \(dir.path) for changes."; return }  // keep reload()'s more useful message
+        guard fd >= 0 else { notice = "Can't watch Downloads, so the list won't update by itself."; return }
         // A .write on a directory fires when entries are added, removed or renamed.
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
         source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.reload() } }
@@ -48,6 +69,8 @@ func listFiles(in dir: URL) throws -> [URL] {
 struct ShelfView: View {
     @ObservedObject var shelf: Shelf
     let toggle: () -> Void
+    @State private var query = ""
+    @State private var selection = Set<URL>()
 
     var body: some View {
         if shelf.collapsed {
@@ -69,26 +92,45 @@ struct ShelfView: View {
                     Text("Downloads").font(.headline)
                     Spacer()
                     Button(action: toggle) { Image(systemName: "minus.circle") }.help("Hide")
-                    Button { NSApp.terminate(nil) } label: { Image(systemName: "xmark.circle") }.help("Quit")
+                    Menu {
+                        Toggle("Start at Login", isOn: $shelf.startsAtLogin)
+                        Divider()
+                        Button("Quit DownloadShelf") { NSApp.terminate(nil) }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                        .menuStyle(.button)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help("More")
                 }
                 .buttonStyle(.plain)
                 .padding(10)
                 .contentShape(Rectangle())
                 .gesture(WindowDragGesture())
+                TextField("Search", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .padding([.horizontal, .bottom], 10)
+                if let notice = shelf.notice {
+                    Text(notice).font(.caption).foregroundStyle(.secondary).padding([.horizontal, .bottom], 10)
+                }
                 Divider()
                 if let error = shelf.error {
                     Text(error).font(.callout).foregroundStyle(.red).padding()
                     Spacer()
                 } else {
-                    List(shelf.files, id: \.self) { url in
+                    let visible = query.isEmpty ? shelf.files
+                        : shelf.files.filter { $0.lastPathComponent.localizedCaseInsensitiveContains(query) }
+                    // Dragging a selected row drags every selected row (⌘/⇧-click to select several).
+                    List(visible, id: \.self, selection: $selection) { url in
                         HStack {
                             Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
                                 .resizable().frame(width: 20, height: 20)
                             Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                         }
                         .help(url.lastPathComponent)
-                        .onDrag { NSItemProvider(object: url as NSURL) }
+                        .draggable(containerItemID: url)
                     }
+                    .dragContainer(for: URL.self, itemID: \.self) { ids in ids }
+                    .dragContainerSelection(visible.filter(selection.contains))  // never drag hidden or deleted files
                     .scrollContentBackground(.hidden)
                 }
             }
@@ -98,12 +140,18 @@ struct ShelfView: View {
     }
 }
 
+/// Borderless panels can't take keyboard focus by default; the search field needs it.
+final class ShelfPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     let shelf = Shelf()
     var panel: NSPanel!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel = ShelfPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.becomesKeyOnlyIfNeeded = true  // only the search field takes keystrokes away from the app you're in
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
@@ -113,14 +161,16 @@ struct ShelfView: View {
         let host = NSHostingView(rootView: ShelfView(shelf: shelf) { [weak self] in
             self?.shelf.collapsed.toggle()
             self?.resize()
-        }.allowsWindowActivationEvents(true))  // the panel never becomes key, so every click is an "activating" one
+        }.allowsWindowActivationEvents(true))  // the panel is rarely key, so most clicks count as "activating" ones
         host.sizingOptions = []  // the panel's frame comes from resize(), not from SwiftUI
         panel.contentView = host
         shelf.start()
-        // Start as a zero-size frame at the bottom-right corner of the main display; resize() grows it from there.
-        if let area = NSScreen.screens.first?.visibleFrame {
+        // Restore last launch's frame (force: the panel isn't resizable, so without it only the origin comes back).
+        // First launch: a zero-size frame at the bottom-right corner of the main display; resize() grows it from there.
+        if !panel.setFrameUsingName(frameName, force: true), let area = NSScreen.screens.first?.visibleFrame {
             panel.setFrameOrigin(NSPoint(x: area.maxX - screenMargin, y: area.minY + screenMargin))
         }
+        panel.setFrameAutosaveName(frameName)
         resize()
         panel.orderFrontRegardless()
         NotificationCenter.default.addObserver(
