@@ -10,9 +10,15 @@ window, on every desktop Space, including full-screen apps. No Dock icon.
   <img src="docs/hidden.png" width="94" alt="The panel hidden as a small round button with a download arrow">
 </p>
 
-## Build and run
+## Install
 
 Needs macOS 26 or later.
+
+Download `DownloadShelf-<version>.zip` from [Releases](../../releases), unzip it, and move `DownloadShelf.app` to
+Applications. The app isn't notarized, so the first time you open it macOS will block it: go to
+System Settings › Privacy & Security, scroll down, and click **Open Anyway**.
+
+## Build from source
 
 ```bash
 ./build.sh && open build/DownloadShelf.app
