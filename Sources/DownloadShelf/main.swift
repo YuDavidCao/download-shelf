@@ -25,7 +25,8 @@ func listFiles(in dir: URL) throws -> [URL] {
     @Published var collapsed = UserDefaults.standard.bool(forKey: "collapsed") {
         didSet { UserDefaults.standard.set(collapsed, forKey: "collapsed") }
     }
-    let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+    let dir = ProcessInfo.processInfo.environment["DOWNLOADSHELF_DIR"].map { URL(fileURLWithPath: $0) }
+        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
     private var watcher: DispatchSourceFileSystemObject?
 
     /// Read from the system each time, so it stays right if the user changes it in System Settings.

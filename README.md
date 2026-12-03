@@ -4,6 +4,12 @@ A small panel pinned to the bottom-right corner of the screen that lists `~/Down
 so you can drag a file straight into a browser upload, Slack, Mail and so on. It floats above every
 window, on every desktop Space, including full-screen apps. No Dock icon.
 
+<p>
+  <img src="docs/panel.png" width="346" alt="The DownloadShelf panel: a Downloads title with hide and more buttons, a search field, and a list of files with their icons">
+  &nbsp;&nbsp;
+  <img src="docs/hidden.png" width="94" alt="The panel hidden as a small round button with a download arrow">
+</p>
+
 ## Build and run
 
 Needs macOS 26 or later.
@@ -22,3 +28,10 @@ The build runs a quick self-test of the file listing first. If macOS asks, allow
 - **⊖** hides the panel into a small round button; click the button to bring the list back. It shrinks and grows toward the screen corner it's nearest, so it stays where you put it.
 - **⋯** › **Start at Login** opens it automatically when you log in. **⋯** › **Quit** quits.
 - The list updates by itself when files are added, removed or renamed.
+
+To show a different folder, launch it with `DOWNLOADSHELF_DIR` set:
+`open --env DOWNLOADSHELF_DIR=/path/to/folder build/DownloadShelf.app`.
+
+## License
+
+[MIT](LICENSE)
