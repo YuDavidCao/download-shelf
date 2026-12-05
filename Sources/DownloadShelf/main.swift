@@ -6,6 +6,7 @@ let screenMargin: CGFloat = 12
 let frameName = "DownloadShelf"  // UserDefaults key AppKit saves the panel's position under
 let expandedSize = NSSize(width: 300, height: 420)
 let collapsedSize = NSSize(width: 48, height: 48)
+let toggleDuration: TimeInterval = 0.25  // seconds the hide/show animation takes
 
 /// Visible files in `dir`, most recently added first (Finder's "Date Added").
 func listFiles(in dir: URL) throws -> [URL] {
@@ -22,6 +23,7 @@ func listFiles(in dir: URL) throws -> [URL] {
     @Published var files: [URL] = []
     @Published var error: String?  // replaces the list
     @Published var notice: String?  // shown above the list
+    @Published var anchor = Alignment.bottomTrailing  // the screen corner the panel grows from; set by resize()
     @Published var collapsed = UserDefaults.standard.bool(forKey: "collapsed") {
         didSet { UserDefaults.standard.set(collapsed, forKey: "collapsed") }
     }
@@ -74,69 +76,83 @@ struct ShelfView: View {
     @State private var selection = Set<URL>()
 
     var body: some View {
-        if shelf.collapsed {
-            // Not a Button: a Button swallows the mouse-down, so the widget couldn't be dragged.
-            Image(systemName: "arrow.down.circle.fill")
-                .font(.system(size: 26))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.regularMaterial, in: Circle())
-                .contentShape(Circle())
-                .onTapGesture(perform: toggle)
-                .gesture(WindowDragGesture())
-                .help("Show Downloads (drag to move)")
-                .accessibilityLabel("Show Downloads")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction(.default, toggle)
-        } else {
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Downloads").font(.headline)
-                    Spacer()
-                    Button(action: toggle) { Image(systemName: "minus.circle") }.help("Hide")
-                    Menu {
-                        Toggle("Start at Login", isOn: $shelf.startsAtLogin)
-                        Divider()
-                        Button("Quit DownloadShelf") { NSApp.terminate(nil) }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                        .menuStyle(.button)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .help("More")
-                }
-                .buttonStyle(.plain)
-                .padding(10)
-                .contentShape(Rectangle())
-                .gesture(WindowDragGesture())
-                TextField("Search", text: $query)
-                    .textFieldStyle(.roundedBorder)
-                    .padding([.horizontal, .bottom], 10)
-                if let notice = shelf.notice {
-                    Text(notice).font(.caption).foregroundStyle(.secondary).padding([.horizontal, .bottom], 10)
-                }
-                Divider()
-                if let error = shelf.error {
-                    Text(error).font(.callout).foregroundStyle(.red).padding()
-                    Spacer()
-                } else {
-                    let visible = query.isEmpty ? shelf.files
-                        : shelf.files.filter { $0.lastPathComponent.localizedCaseInsensitiveContains(query) }
-                    // Dragging a selected row drags every selected row (⌘/⇧-click to select several).
-                    List(visible, id: \.self, selection: $selection) { url in
-                        HStack {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                                .resizable().frame(width: 20, height: 20)
-                            Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                        }
-                        .help(url.lastPathComponent)
-                        .draggable(containerItemID: url)
-                    }
-                    .dragContainer(for: URL.self, itemID: \.self) { ids in ids }
-                    .dragContainerSelection(visible.filter(selection.contains))  // never drag hidden or deleted files
-                    .scrollContentBackground(.hidden)
-                }
+        let radius = shelf.collapsed ? collapsedSize.height / 2 : 12
+        // Both states stay in place and crossfade while the panel resizes. The list keeps its full size,
+        // pinned to the panel's screen corner, so a shrinking panel crops it instead of squashing it.
+        Color.clear  // takes the panel's size; the overlays don't change it
+            .overlay(alignment: shelf.anchor) {
+                list
+                    .frame(width: expandedSize.width, height: expandedSize.height)
+                    .opacity(shelf.collapsed ? 0 : 1)
+                    .accessibilityHidden(shelf.collapsed)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                // Not a Button: a Button swallows the mouse-down, so the widget couldn't be dragged.
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 26))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Circle())
+                    .onTapGesture(perform: toggle)
+                    .gesture(WindowDragGesture())
+                    .help("Show Downloads (drag to move)")
+                    .accessibilityLabel("Show Downloads")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(.default, toggle)
+                    .opacity(shelf.collapsed ? 1 : 0)
+                    .allowsHitTesting(shelf.collapsed)
+                    .accessibilityHidden(!shelf.collapsed)
+            }
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: radius))
+            .clipShape(RoundedRectangle(cornerRadius: radius))
+    }
+
+    private var list: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Downloads").font(.headline)
+                Spacer()
+                Button(action: toggle) { Image(systemName: "minus.circle") }.help("Hide")
+                Menu {
+                    Toggle("Start at Login", isOn: $shelf.startsAtLogin)
+                    Divider()
+                    Button("Quit DownloadShelf") { NSApp.terminate(nil) }
+                } label: { Image(systemName: "ellipsis.circle") }
+                    .menuStyle(.button)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("More")
+            }
+            .buttonStyle(.plain)
+            .padding(10)
+            .contentShape(Rectangle())
+            .gesture(WindowDragGesture())
+            TextField("Search", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .padding([.horizontal, .bottom], 10)
+            if let notice = shelf.notice {
+                Text(notice).font(.caption).foregroundStyle(.secondary).padding([.horizontal, .bottom], 10)
+            }
+            Divider()
+            if let error = shelf.error {
+                Text(error).font(.callout).foregroundStyle(.red).padding()
+                Spacer()
+            } else {
+                let visible = query.isEmpty ? shelf.files
+                    : shelf.files.filter { $0.lastPathComponent.localizedCaseInsensitiveContains(query) }
+                // Dragging a selected row drags every selected row (⌘/⇧-click to select several).
+                List(visible, id: \.self, selection: $selection) { url in
+                    HStack {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                            .resizable().frame(width: 20, height: 20)
+                        Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                    }
+                    .help(url.lastPathComponent)
+                    .draggable(containerItemID: url)
+                }
+                .dragContainer(for: URL.self, itemID: \.self) { ids in ids }
+                .dragContainerSelection(visible.filter(selection.contains))  // never drag hidden or deleted files
+                .scrollContentBackground(.hidden)
+            }
         }
     }
 }
@@ -149,6 +165,7 @@ final class ShelfPanel: NSPanel {
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     let shelf = Shelf()
     var panel: NSPanel!
+    private var frameAnimation: (from: NSRect, to: NSRect, start: CFTimeInterval)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel = ShelfPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -159,10 +176,8 @@ final class ShelfPanel: NSPanel {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        let host = NSHostingView(rootView: ShelfView(shelf: shelf) { [weak self] in
-            self?.shelf.collapsed.toggle()
-            self?.resize()
-        }.allowsWindowActivationEvents(true))  // the panel is rarely key, so most clicks count as "activating" ones
+        let host = NSHostingView(rootView: ShelfView(shelf: shelf) { [weak self] in self?.toggle() }
+            .allowsWindowActivationEvents(true))  // the panel is rarely key, so most clicks count as "activating" ones
         host.sizingOptions = []  // the panel's frame comes from resize(), not from SwiftUI
         panel.contentView = host
         shelf.start()
@@ -179,17 +194,51 @@ final class ShelfPanel: NSPanel {
         ) { [weak self] _ in MainActor.assumeIsolated { self?.resize() } }
     }
 
+    /// Hides or shows the list: the panel grows or shrinks while the two states crossfade.
+    func toggle() {
+        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // The hidden list stays in place (invisible), so its search field must let go of the keyboard.
+        // Not .disabled on the list: re-enabling it cuts the show animation short.
+        if !shelf.collapsed { panel.makeFirstResponder(nil) }
+        withAnimation(animate ? .easeInOut(duration: toggleDuration) : nil) { shelf.collapsed.toggle() }
+        resize(animated: animate)
+    }
+
     /// Sizes the panel for the current state, keeping the corner nearest the screen's corner fixed
     /// (so it grows away from the edge it was dragged to) and the whole panel on screen.
-    func resize() {
+    func resize(animated: Bool = false) {
         guard let area = (panel.screen ?? NSScreen.screens.first)?.visibleFrame else { return }
         let size = shelf.collapsed ? collapsedSize : expandedSize
         let old = panel.frame
-        let x = old.midX > area.midX ? old.maxX - size.width : old.minX
-        let y = old.midY > area.midY ? old.maxY - size.height : old.minY
-        panel.setFrame(NSRect(x: min(max(x, area.minX), area.maxX - size.width),
-                              y: min(max(y, area.minY), area.maxY - size.height),
-                              width: size.width, height: size.height), display: true)
+        let right = old.midX > area.midX, top = old.midY > area.midY
+        shelf.anchor = Alignment(horizontal: right ? .trailing : .leading, vertical: top ? .top : .bottom)
+        let x = right ? old.maxX - size.width : old.minX
+        let y = top ? old.maxY - size.height : old.minY
+        let frame = NSRect(x: min(max(x, area.minX), area.maxX - size.width),
+                           y: min(max(y, area.minY), area.maxY - size.height),
+                           width: size.width, height: size.height)
+        frameAnimation = animated ? (panel.frame, frame, CACurrentMediaTime()) : nil
+        if animated {
+            panel.displayLink(target: self, selector: #selector(stepFrame)).add(to: .main, forMode: .common)
+        } else {
+            panel.setFrame(frame, display: true)
+            panel.invalidateShadow()  // the shadow follows the new shape
+        }
+    }
+
+    /// One screen refresh of the hide/show animation. Done by hand because NSWindow's animator
+    /// sometimes jumps straight to the end when the panel grows.
+    @objc private func stepFrame(_ link: CADisplayLink) {
+        guard let animation = frameAnimation else { link.invalidate(); return }  // finished or replaced
+        let t = min((CACurrentMediaTime() - animation.start) / toggleDuration, 1)
+        let eased = t * t * (3 - 2 * t)  // ease in and out
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * eased }
+        let (from, to) = (animation.from, animation.to)
+        panel.setFrame(NSRect(x: mix(from.minX, to.minX), y: mix(from.minY, to.minY),
+                              width: mix(from.width, to.width), height: mix(from.height, to.height)), display: true)
+        guard t == 1 else { return }
+        frameAnimation = nil
+        link.invalidate()
         panel.invalidateShadow()
     }
 }
