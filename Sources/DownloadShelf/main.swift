@@ -151,6 +151,10 @@ struct ShelfView: View {
                 }
                 .dragContainer(for: URL.self, itemID: \.self) { ids in ids }
                 .dragContainerSelection(visible.filter(selection.contains))  // never drag hidden or deleted files
+                // Double-click opens, like Finder. An empty menu means no right-click menu.
+                .contextMenu(forSelectionType: URL.self) { _ in } primaryAction: { urls in
+                    for url in urls where !NSWorkspace.shared.open(url) { NSSound.beep() }
+                }
                 .scrollContentBackground(.hidden)
             }
         }
@@ -171,7 +175,7 @@ final class ShelfPanel: NSPanel {
         panel = ShelfPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.becomesKeyOnlyIfNeeded = true  // only the search field takes keystrokes away from the app you're in
         panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]  // transient: hidden in Mission Control
         panel.hidesOnDeactivate = false
         panel.isOpaque = false
         panel.backgroundColor = .clear

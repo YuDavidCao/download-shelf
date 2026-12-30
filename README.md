@@ -2,7 +2,7 @@
 
 A small panel pinned to the bottom-right corner of the screen that lists `~/Downloads`, newest first,
 so you can drag a file straight into a browser upload, Slack, Mail and so on. It floats above every
-window, on every desktop Space, including full-screen apps. No Dock icon.
+window, on every desktop Space, including full-screen apps, and hides in Mission Control. No Dock icon.
 
 <p>
   <img src="docs/panel.png" width="346" alt="The DownloadShelf panel: a Downloads title with hide and more buttons, a search field, and a list of files with their icons">
@@ -29,6 +29,7 @@ The build runs a quick self-test of the file listing first. If macOS asks, allow
 ## Use
 
 - **Drag** any row out of the panel to drop that file somewhere. ⌘-click or ⇧-click to select several rows, then drag any selected row to drop them all.
+- **Click** a row to select it, **double-click** to open it, like in Finder.
 - **Search** filters the list by file name.
 - **Move it**: drag the title bar, or drag the round button when it's hidden. It reopens where you left it, hidden or not; the first launch puts it in the bottom-right corner.
 - **⊖** hides the panel into a small round button; click the button to bring the list back. It shrinks and grows toward the screen corner it's nearest, so it stays where you put it.
