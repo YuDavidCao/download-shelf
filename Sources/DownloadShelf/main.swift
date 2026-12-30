@@ -7,7 +7,8 @@ let frameName = "DownloadShelf"  // UserDefaults key AppKit saves the panel's po
 let expandedSize = NSSize(width: 300, height: 420)
 let collapsedSize = NSSize(width: 48, height: 48)
 let toggleDuration: TimeInterval = 0.25  // seconds the hide/show animation takes
-let shrinkCheckInterval: TimeInterval = 0.25  // seconds; keep between how long Mission Control shrinks the panel (~0.5) and flashes it (<0.2)
+let shrinkCheckInterval: TimeInterval = 0.1  // seconds; a quick swipe shrinks the panel for only ~0.25 before the flash
+let flashGuard: TimeInterval = 0.35  // seconds to stay transparent after the last shrunk check; the flash lasts under 0.2
 
 /// Visible files in `dir`, most recently added first (Finder's "Date Added").
 func listFiles(in dir: URL) throws -> [URL] {
@@ -171,7 +172,7 @@ final class ShelfPanel: NSPanel {
     let shelf = Shelf()
     var panel: NSPanel!
     private var frameAnimation: (from: NSRect, to: NSRect, start: CFTimeInterval)?
-    private var wasShrunk = false
+    private var lastShrunk = -CFTimeInterval.infinity
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel = ShelfPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -206,13 +207,13 @@ final class ShelfPanel: NSPanel {
 
     /// Opening Mission Control from a full-screen app hides the panel, redraws it for a moment, then hides it again.
     /// No event announces this, but macOS first reports the panel as shrunk along with its Space. Go transparent
-    /// then, until two checks in a row look normal, so the redraw can't be seen.
+    /// then, and for `flashGuard` after, so the redraw can't be seen.
     private func preventMissionControlFlash() {
         let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(panel.windowNumber)) as? [[String: Any]]
         let bounds = (info?.first?[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
         let shrunk = bounds.map { $0.height < panel.frame.height / 2 } ?? false
-        panel.alphaValue = shrunk || wasShrunk ? 0 : 1
-        wasShrunk = shrunk
+        if shrunk { lastShrunk = CACurrentMediaTime() }
+        panel.alphaValue = CACurrentMediaTime() - lastShrunk < flashGuard ? 0 : 1
     }
 
     /// Hides or shows the list: the panel grows or shrinks while the two states crossfade.
