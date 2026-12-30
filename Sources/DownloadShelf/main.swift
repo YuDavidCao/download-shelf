@@ -7,6 +7,7 @@ let frameName = "DownloadShelf"  // UserDefaults key AppKit saves the panel's po
 let expandedSize = NSSize(width: 300, height: 420)
 let collapsedSize = NSSize(width: 48, height: 48)
 let toggleDuration: TimeInterval = 0.25  // seconds the hide/show animation takes
+let shrinkCheckInterval: TimeInterval = 0.25  // seconds; keep between how long Mission Control shrinks the panel (~0.5) and flashes it (<0.2)
 
 /// Visible files in `dir`, most recently added first (Finder's "Date Added").
 func listFiles(in dir: URL) throws -> [URL] {
@@ -170,6 +171,7 @@ final class ShelfPanel: NSPanel {
     let shelf = Shelf()
     var panel: NSPanel!
     private var frameAnimation: (from: NSRect, to: NSRect, start: CFTimeInterval)?
+    private var wasShrunk = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel = ShelfPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -196,6 +198,21 @@ final class ShelfPanel: NSPanel {
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.resize() } }
+        let timer = Timer(timeInterval: shrinkCheckInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.preventMissionControlFlash() }
+        }
+        RunLoop.main.add(timer, forMode: .common)  // keeps checking while a file is being dragged
+    }
+
+    /// Opening Mission Control from a full-screen app hides the panel, redraws it for a moment, then hides it again.
+    /// No event announces this, but macOS first reports the panel as shrunk along with its Space. Go transparent
+    /// then, until two checks in a row look normal, so the redraw can't be seen.
+    private func preventMissionControlFlash() {
+        let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(panel.windowNumber)) as? [[String: Any]]
+        let bounds = (info?.first?[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+        let shrunk = bounds.map { $0.height < panel.frame.height / 2 } ?? false
+        panel.alphaValue = shrunk || wasShrunk ? 0 : 1
+        wasShrunk = shrunk
     }
 
     /// Hides or shows the list: the panel grows or shrinks while the two states crossfade.
